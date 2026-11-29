@@ -9,7 +9,7 @@ window.AGENTWORKS_CONFIG = {
   deployBlock: 0,
   agentId: "0x60b9262456de011f7d15a54cdd8c48baaa8b022f",
   claimAgentIdUrl: "https://www.binance.com/en/web3wallet",
-  repo: "https://github.com/",
+  repo: "https://github.com/bellannieth/agentworks",
   tokens: [
     { address: "0x55d398326f99059fF775485246999027B3197955", symbol: "USDT", decimals: 18 },
     { address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", symbol: "USDC", decimals: 18 },
