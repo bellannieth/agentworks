@@ -7,7 +7,8 @@
     "test:offline": "USE_NPM_SOLC=1 hardhat test",
     "compile": "hardhat compile",
     "deploy:bsc": "hardhat run scripts/deploy.js --network bsc",
-    "deploy:testnet": "hardhat run scripts/deploy.js --network bscTestnet"
+    "deploy:testnet": "hardhat run scripts/deploy.js --network bscTestnet",
+    "abi": "hardhat compile && node scripts/export-abi.js"
   },
   "license": "MIT",
   "devDependencies": {
