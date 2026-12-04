@@ -4,9 +4,11 @@ window.AGENTWORKS_CONFIG = {
   chainId: 56,
   chainName: "BNB Smart Chain",
   rpc: "https://bsc-dataseed.bnbchain.org",
+  // tried in order if the first public node is down or rate-limits
+  rpcFallbacks: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed1.defibit.io", "https://bsc-dataseed1.ninicoin.io"],
   explorer: "https://bscscan.com",
-  contract: "0x0000000000000000000000000000000000000000",
-  deployBlock: 0,
+  contract: "0x3779bef77543E670F4CaB47D15051371fe0Ad9bE",
+  deployBlock: 0, // TODO: set to the deployment block from BscScan (used to load jury evidence quickly)
   agentId: "0x60b9262456de011f7d15a54cdd8c48baaa8b022f",
   claimAgentIdUrl: "https://www.binance.com/en/web3wallet",
   repo: "https://github.com/bellannieth/agentworks",

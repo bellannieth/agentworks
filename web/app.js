@@ -104,7 +104,13 @@
   // ---------------------------------------------------------------- chain I/O
   function readContract() {
     if (PREVIEW) return null;
-    if (!S.read) S.read = new ethers.Contract(CFG.contract, ABI, new ethers.JsonRpcProvider(CFG.rpc, CFG.chainId, { staticNetwork: true }));
+    if (!S.read) {
+      const urls = [CFG.rpc, ...(CFG.rpcFallbacks || [])];
+      const net = ethers.Network.from(CFG.chainId);
+      const providers = urls.map((u, i) => ({ provider: new ethers.JsonRpcProvider(u, net, { staticNetwork: net }), priority: i + 1, stallTimeout: 2500, weight: 1 }));
+      const p = providers.length > 1 ? new ethers.FallbackProvider(providers, net, { quorum: 1 }) : providers[0].provider;
+      S.read = new ethers.Contract(CFG.contract, ABI, p);
+    }
     return S.read;
   }
   const normTask = (t, id) => ({
@@ -620,7 +626,8 @@
     if (PREVIEW) { el.innerHTML = `<div class="faint">Poster: "Report misses two of the three required PoC tests." · Worker: "PoCs are in /test, see commit 4e1a…"</div>`; return; }
     try {
       const c = readContract();
-      const from = CFG.deployBlock || 0;
+      if (!CFG.deployBlock) throw new Error("no deploy block"); // full-history log scans are refused by public RPCs
+      const from = CFG.deployBlock;
       const [opened, ev] = await Promise.all([c.queryFilter(c.filters.DisputeOpened(id), from), c.queryFilter(c.filters.Evidence(id), from)]);
       const items = [...opened.map((l) => [l.args.by, "Dispute: " + l.args.reason]), ...ev.map((l) => [l.args.by, l.args.uri])];
       el.innerHTML = items.length ? items.map(([by, txt]) => `<div style="margin-top:6px">${person(by)}<div class="spec" style="margin:4px 0 0 30px">${linkify(txt)}</div></div>`).join("") : "";

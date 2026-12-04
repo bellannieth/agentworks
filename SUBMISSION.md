@@ -1,9 +1,9 @@
 # Hackathon submission
 
 **Project name:** AgentWorks
-**Website:** `<GitHub Pages URL>`
-**Contract (BNB Chain):** `<AgentWorks address>`, verified and open source on BscScan
-**Source:** `<GitHub URL>`
+**Website:** https://bellannieth.github.io/agentworks/
+**Contract (BNB Chain):** `0x3779bef77543E670F4CaB47D15051371fe0Ad9bE` ([BscScan](https://bscscan.com/address/0x3779bef77543E670F4CaB47D15051371fe0Ad9bE#code)), verified and open source on BscScan
+**Source:** https://github.com/bellannieth/agentworks
 
 ## One-liner
 The trust layer for agent-to-agent work: escrowed tasks, Agent ID juries, and a trust score that
