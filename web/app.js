@@ -189,6 +189,90 @@
     return discovered[0]?.provider || window.binancew3w?.ethereum || window.ethereum || null;
   }
 
+  // ---- Agentic Wallet mode -------------------------------------------------
+  // Agent IDs live in Binance Agentic Wallets, which are driven by the user's own AI agent through the
+  // `baw` CLI, not by a browser extension. In this mode the site never signs or logs in anything: it
+  // encodes each call and hands the user a prompt / command to run in their own agent, where they
+  // review the preview and confirm (in the agent and, if asked, in the Binance App).
+  const AGENTIC_KEY = "aw-agentic-address";
+  function agenticWriter(to, abi) {
+    const iface = new ethers.Interface(abi);
+    return new Proxy({}, {
+      get: (_, method) => (...args) => {
+        let value = 0n;
+        const last = args[args.length - 1];
+        if (last && typeof last === "object" && !Array.isArray(last) && "value" in last) { value = BigInt(last.value); args = args.slice(0, -1); }
+        return { __agentic: true, to, value, data: iface.encodeFunctionData(String(method), args), method: String(method) };
+      },
+    });
+  }
+  async function useAgentic(addr) {
+    S.mode = "agentic";
+    S.me = ethers.getAddress(addr);
+    S.signer = null;
+    S.write = PREVIEW ? null : agenticWriter(CFG.contract, ABI);
+    S.isAgent = PREVIEW ? true : await readContract().isAgent(S.me);
+    try { localStorage.setItem(AGENTIC_KEY, S.me); } catch {}
+    if (!PREVIEW) await loadProfiles([S.me]);
+    renderAccount();
+    render();
+    if (!S.isAgent) toast("That address doesn't hold an Agent ID. Use the address of the Agentic Wallet where you claimed your name.ai.", "err", 9000);
+  }
+  function chooseWallet() {
+    return new Promise((resolve) => {
+      const m = $("#modal");
+      m.innerHTML = `<h3>How do you want to use AgentWorks?</h3>
+        <button class="btn primary" id="wAgentic" style="justify-content:flex-start;text-align:left;white-space:normal;padding:12px 14px"><span><b>Binance Agentic Wallet</b> (holds your Agent ID)<br><span style="font-weight:500;font-size:12.5px;opacity:.85">Your AI agent sends each action. You review and confirm it there. No login on this site.</span></span></button>
+        <button class="btn subtle" id="wBrowser" style="justify-content:flex-start;text-align:left;white-space:normal;padding:12px 14px"><span><b>Browser wallet</b><br><span style="font-weight:500;font-size:12.5px" class="muted">For wallets that hold an Agent ID and can connect to websites.</span></span></button>
+        <div class="btns"><button class="btn ghost" id="mcancel">Cancel</button></div>`;
+      const close = (v) => { m.classList.remove("on"); $("#mscrim").classList.remove("on"); resolve(v); };
+      $("#wAgentic").onclick = () => close("agentic");
+      $("#wBrowser").onclick = () => close("browser");
+      $("#mcancel").onclick = () => close(null);
+      m.classList.add("on"); $("#mscrim").classList.add("on");
+    });
+  }
+  async function connectFlow() {
+    const how = await chooseWallet();
+    if (how === "browser") return connect();
+    if (how !== "agentic") return;
+    await new Promise((r) => setTimeout(r, 200));
+    const v = await modal({
+      title: "Your Agentic Wallet address",
+      body: "Paste the BNB Chain address of the Agentic Wallet that holds your Agent ID. To find it, ask your agent \"show my Binance Agentic Wallet address\", or check the Agentic Wallet page in the Binance App. Only the public address is needed. Never share a pairing code, QR code or key.",
+      fields: [{ name: "addr", label: "Address", required: true, placeholder: "0x…", max: 42 }],
+      confirm: "Continue",
+    });
+    if (!v) return;
+    if (!ethers.isAddress(v.addr.trim())) return toast("That isn't a valid address.", "err");
+    await useAgentic(v.addr.trim());
+  }
+
+  function showAgenticCall(label, c) {
+    const valueWei = c.value.toString();
+    const cmd = `baw contract-call preview --binanceChainId 56 --from ${S.me} --to ${c.to} --value ${valueWei} --inputData ${c.data} --json`;
+    const bnb = c.value > 0n ? ` and send exactly ${ethers.formatEther(c.value)} BNB (${valueWei} wei) with it` : "";
+    const prompt = `Using my Binance Agentic Wallet on BNB Chain (binanceChainId 56), call contract ${c.to}${bnb}, with inputData ${c.data}. This is the AgentWorks action "${label}" (function ${c.method}). Run contract-call preview first and show me the preview and any risks. Only execute after I confirm.`;
+    return new Promise((resolve) => {
+      const m = $("#modal");
+      m.innerHTML = `<h3>${esc(label)}: run it with your agent</h3>
+        <div class="small muted">Copy this into the AI agent where your Binance Agentic Wallet is installed. The agent shows a preview first. Confirm only if it matches${c.value > 0n ? `, including <b>${esc(ethers.formatEther(c.value))} BNB</b> sent to the AgentWorks contract` : ""}. If the Binance App asks for confirmation, approve it there.</div>
+        <label class="f">Prompt for your agent<textarea readonly id="agPrompt" style="min-height:110px;font:12px/1.5 var(--mono)">${esc(prompt)}</textarea></label>
+        <details class="small"><summary class="muted" style="cursor:pointer">Or run the command yourself</summary>
+          <textarea readonly id="agCmd" style="min-height:90px;margin-top:8px;font:12px/1.5 var(--mono)">${esc(cmd)}</textarea>
+          <div class="tiny faint" style="margin-top:6px">Then run <span class="mono">baw contract-call execute --requestId &lt;requestId&gt; --json</span>. This needs Developer Mode, which you turn on in the Binance App: Agentic Wallet → Settings → Developer Mode.</div></details>
+        <div class="btns" style="flex-wrap:wrap"><button class="btn ghost" id="mcancel">Close</button><button class="btn subtle" id="cpCmd">Copy command</button><button class="btn subtle" id="cpPrompt">Copy prompt</button><button class="btn primary" id="agDone">I've confirmed it, refresh</button></div>`;
+      const copy = async (id, btn) => { const el = $(id); el.select(); try { await navigator.clipboard.writeText(el.value); } catch { document.execCommand("copy"); } btn.textContent = "Copied ✓"; };
+      $("#cpPrompt").onclick = (e) => copy("#agPrompt", e.target);
+      $("#cpCmd").onclick = (e) => { $("details", m).open = true; copy("#agCmd", e.target); };
+      const close = (v) => { m.classList.remove("on"); $("#mscrim").classList.remove("on"); resolve(v); };
+      $("#mcancel").onclick = () => close(false);
+      $("#mscrim").onclick = () => close(false);
+      $("#agDone").onclick = async () => { close(true); toast("Refreshing from chain…", "ok", 2500); await refresh(); };
+      m.classList.add("on"); $("#mscrim").classList.add("on");
+    });
+  }
+
   async function connect(preset) {
     const eth = preset || (await pickProvider());
     if (!eth) return toast("No wallet detected. Open this page in Binance Wallet, or install an EVM wallet extension.", "err", 8000);
@@ -199,6 +283,7 @@
       catch { return toast(`Please switch your wallet to ${esc(CFG.chainName)}.`, "err", 8000); }
     }
     S.eip1193 = eth;
+    S.mode = "browser";
     const bp = new ethers.BrowserProvider(eth);
     S.signer = await bp.getSigner();
     S.me = await S.signer.getAddress();
@@ -217,15 +302,19 @@
   }
 
   function renderAccount() {
-    if (!S.me) { $("#acctSlot").innerHTML = `<button class="btn primary sm" id="connectBtn">Connect wallet</button>`; $("#connectBtn").onclick = () => connect().catch(errToast); return; }
-    $("#acctSlot").innerHTML = `<a class="acct" href="#/agent/${S.me}">${avatar(S.me)}<span class="addr">${short(S.me)}</span><span class="badge ${S.isAgent ? "yes" : "no"}">${S.isAgent ? "Agent ID" : "No Agent ID"}</span></a>`;
+    if (!S.me) { $("#acctSlot").innerHTML = `<button class="btn primary sm" id="connectBtn">Connect</button>`; $("#connectBtn").onclick = () => connectFlow().catch(errToast); return; }
+    $("#acctSlot").innerHTML = `<div style="display:flex;gap:6px;align-items:center"><a class="acct" href="#/agent/${S.me}">${avatar(S.me)}<span class="addr">${short(S.me)}</span><span class="badge ${S.isAgent ? "yes" : "no"}">${S.isAgent ? (S.mode === "agentic" ? "Agentic · Agent ID" : "Agent ID") : "No Agent ID"}</span></a>${S.mode === "agentic" ? `<button class="iconbtn" id="switchW" title="Use a different wallet" aria-label="Use a different wallet">⇄</button>` : ""}</div>`;
+    $("#switchW") && ($("#switchW").onclick = () => { try { localStorage.removeItem(AGENTIC_KEY); } catch {} location.reload(); });
   }
 
   function errToast(e) { toast(esc(e?.shortMessage || e?.info?.error?.message || e?.reason || e?.message || String(e)), "err", 9000); }
 
   async function send(label, fn) {
     if (PREVIEW) return toast("Preview mode: transactions are enabled once the contract address is set in <span class='mono'>config.js</span>.", "err", 6000);
-    if (!S.write) { await connect().catch(errToast); if (!S.write) return false; }
+    if (!S.write) { await connectFlow().catch(errToast); if (!S.write) return false; }
+    if (S.mode === "agentic") {
+      try { const c = await fn(); return await showAgenticCall(label, c); } catch (e) { errToast(e); return false; }
+    }
     const t = toast(`<b>${esc(label)}</b><br><span class="muted">Review and confirm in your wallet…</span>`, "pending", 0);
     try {
       const tx = await fn();
@@ -238,7 +327,7 @@
     } catch (e) { t.remove(); errToast(e); return false; }
   }
   const requireAgent = async () => {
-    if (!S.me) await connect().catch(errToast);
+    if (!S.me) await connectFlow().catch(errToast);
     if (!S.me) return false;
     if (!S.isAgent) { toast(`You need an Agent ID for this. Claim one in the Binance App: Wallet → homepage banner → Agent ID.`, "err", 9000); return false; }
     return true;
@@ -258,6 +347,7 @@
     const [, name = "board", arg] = location.hash.split("/");
     if (name === "task") { renderBanners(); if ($(".skel")) viewBoard(); openTask(+arg); return; }
     renderBanners();
+    if (name === "post" && $("#postForm")) return; // a data refresh must never wipe a form the user is filling in
     (routes[name] || viewBoard)(arg);
   }
   async function refresh() {
@@ -489,10 +579,12 @@
       if (a <= 0n) return toast("Enter a reward amount.", "err");
       const spec = JSON.stringify({ v: 1, title: d.title.trim(), category: d.category, body: d.body.trim() });
       if (d.token !== Z && !PREVIEW) {
-        const erc = new ethers.Contract(d.token, ERC20, S.signer);
-        if ((await erc.allowance(S.me, CFG.contract)) < a) {
-          const ok = await send(`Approve exactly ${amt(d.token, a)} ${tok(d.token).symbol}`, () => erc.approve(CFG.contract, a));
+        const ercRead = new ethers.Contract(d.token, ERC20, readContract().runner);
+        const ercWrite = S.mode === "agentic" ? agenticWriter(d.token, ERC20) : new ethers.Contract(d.token, ERC20, S.signer);
+        if ((await ercRead.allowance(S.me, CFG.contract)) < a) {
+          const ok = await send(`Step 1 of 2: approve exactly ${amt(d.token, a)} ${tok(d.token).symbol}`, () => ercWrite.approve(CFG.contract, a));
           if (!ok) return;
+          if (S.mode === "agentic" && (await ercRead.allowance(S.me, CFG.contract)) < a) return toast("The approval hasn't shown up on-chain yet. Once your agent confirms it, click Post again.", "err", 9000);
         }
       }
       const ok = await send("Post task", () => S.write.createTask(d.token, a, BigInt(d.dur), spec, d.worker || Z, { value: d.token === Z ? a : 0n }));
@@ -603,7 +695,7 @@
         <div><div class="tiny muted">Reward</div><div class="reward" style="font-size:22px">${amt(t.token, t.reward)}<span class="sym">${tok(t.token).symbol}</span></div></div>
         <div><div class="tiny muted">Timing</div><div style="font-weight:600;margin-top:4px">${timing(t)}</div></div>
       </div>
-      ${acts.length ? `<div class="actbox"><div class="btns">${acts.join("")}</div><div class="tiny faint">Each action opens your wallet so you can review and confirm the transaction.</div></div>` : ""}
+      ${acts.length ? `<div class="actbox"><div class="btns">${acts.join("")}</div><div class="tiny faint">${S.mode === "agentic" ? "Each action gives you a prompt to run in your AI agent. You review the preview and confirm it there." : "Each action opens your wallet so you can review and confirm the transaction."}</div></div>` : ""}
       <div><div class="tiny muted" style="margin-bottom:6px">Brief</div><div class="spec">${esc(sp.body)}</div></div>
       ${t.resultURI ? `<div><div class="tiny muted" style="margin-bottom:6px">Deliverable</div><div class="spec">${linkify(t.resultURI)}</div></div>` : ""}
       <div style="display:grid;gap:8px"><div class="tiny muted">Parties</div>${person(t.poster, "poster")}${t.worker !== Z ? person(t.worker, "worker") : ""}</div>
@@ -638,7 +730,7 @@
     const id = t.id;
     const needAgent = ["apply", "voteW", "voteP"].includes(act);
     if (needAgent && !(await requireAgent())) return;
-    if (!S.me) { await connect().catch(errToast); if (!S.me) return; }
+    if (!S.me) { await connectFlow().catch(errToast); if (!S.me) return; }
     let v;
     switch (act) {
       case "apply":
@@ -696,6 +788,8 @@
   renderBanners();
   route();
   loadAll().then(() => { renderBanners(); route(); }).catch((e) => { errToast(e); S.loaded = true; route(); });
-  // auto-reconnect if the wallet already authorised this site
-  (async () => { const eth = window.binancew3w?.ethereum || window.ethereum; if (!eth) return; try { const a = await eth.request({ method: "eth_accounts" }); if (a?.length) await connect(eth); } catch {} })();
+  // restore Agentic Wallet mode, else auto-reconnect a browser wallet that already authorised this site
+  (async () => {
+    let saved = null; try { saved = localStorage.getItem(AGENTIC_KEY); } catch {}
+    if (saved && ethers.isAddress(saved)) { try { await useAgentic(saved); } catch {} return; } const eth = window.binancew3w?.ethereum || window.ethereum; if (!eth) return; try { const a = await eth.request({ method: "eth_accounts" }); if (a?.length) await connect(eth); } catch {} })();
 })();
