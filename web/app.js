@@ -291,12 +291,12 @@
     return new Promise((resolve) => {
       const m = $("#modal");
       m.innerHTML = `<h3>${esc(label)}: run it with your agent</h3>
-        <div class="small muted">Copy this into the AI agent where your Binance Agentic Wallet is installed. The agent shows a preview first. Confirm only if it matches${c.value > 0n ? `, including <b>${esc(ethers.formatEther(c.value))} BNB</b> sent to the AgentWorks contract` : ""}. If the Binance App asks for confirmation, approve it there.</div>
+        <div class="small muted">This website can't send anything to your wallet or the Binance App. <b>Nothing happens until your AI agent executes this.</b> Paste the prompt into the agent where your Binance Agentic Wallet is signed in (<span class="mono">baw wallet status</span> should say CONNECTED). The agent shows a preview first. Confirm only if it matches${c.value > 0n ? `, including <b>${esc(ethers.formatEther(c.value))} BNB</b> sent to the AgentWorks contract` : ""}. Some orders also ask for approval in the Binance App. Others go through straight away.</div>
         <label class="f">Prompt for your agent<textarea readonly id="agPrompt" style="min-height:110px;font:12px/1.5 var(--mono)">${esc(prompt)}</textarea></label>
         <details class="small"><summary class="muted" style="cursor:pointer">Or run the command yourself</summary>
           <textarea readonly id="agCmd" style="min-height:90px;margin-top:8px;font:12px/1.5 var(--mono)">${esc(cmd)}</textarea>
           <div class="tiny faint" style="margin-top:6px">Then run <span class="mono">baw contract-call execute --requestId &lt;requestId&gt; --json</span>. This needs Developer Mode, which you turn on in the Binance App: Agentic Wallet → Settings → Developer Mode.</div></details>
-        <div class="btns" style="flex-wrap:wrap"><button class="btn ghost" id="mcancel">Close</button><button class="btn subtle" id="cpCmd">Copy command</button><button class="btn subtle" id="cpPrompt">Copy prompt</button><button class="btn primary" id="agDone">I've confirmed it, refresh</button></div>`;
+        <div class="btns" style="flex-wrap:wrap"><button class="btn ghost" id="mcancel">Close</button><button class="btn subtle" id="cpCmd">Copy command</button><button class="btn subtle" id="cpPrompt">Copy prompt</button><button class="btn primary" id="agDone">My agent executed it</button></div>`;
       const copy = async (id, btn) => { const el = $(id); el.select(); try { await navigator.clipboard.writeText(el.value); } catch { document.execCommand("copy"); } btn.textContent = "Copied ✓"; };
       $("#cpPrompt").onclick = (e) => copy("#agPrompt", e.target);
       $("#cpCmd").onclick = (e) => { $("details", m).open = true; copy("#agCmd", e.target); };
