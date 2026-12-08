@@ -102,16 +102,50 @@
   }
 
   // ---------------------------------------------------------------- chain I/O
-  function readContract() {
-    if (PREVIEW) return null;
-    if (!S.read) {
+  // All reads go through public RPC nodes (never through the wallet extension, which sleeps when idle).
+  // Every call has a hard timeout; on a timeout or network error the providers are rebuilt (fresh
+  // connections) and the call is retried once, so a tab left open for hours keeps working.
+  const READ_TIMEOUT_MS = 8000;
+  let rawRead = null, readProxy = null;
+  function rawContract() {
+    if (!rawRead) {
       const urls = [CFG.rpc, ...(CFG.rpcFallbacks || [])];
       const net = ethers.Network.from(CFG.chainId);
-      const providers = urls.map((u, i) => ({ provider: new ethers.JsonRpcProvider(u, net, { staticNetwork: net }), priority: i + 1, stallTimeout: 2500, weight: 1 }));
+      const providers = urls.map((u, i) => {
+        const req = new ethers.FetchRequest(u);
+        req.timeout = 7000;
+        return { provider: new ethers.JsonRpcProvider(req, net, { staticNetwork: net }), priority: i + 1, stallTimeout: 2500, weight: 1 };
+      });
       const p = providers.length > 1 ? new ethers.FallbackProvider(providers, net, { quorum: 1 }) : providers[0].provider;
-      S.read = new ethers.Contract(CFG.contract, ABI, p);
+      rawRead = new ethers.Contract(CFG.contract, ABI, p);
     }
-    return S.read;
+    return rawRead;
+  }
+  function withTimeout(promise, ms = READ_TIMEOUT_MS) {
+    let t;
+    return Promise.race([promise, new Promise((_, rej) => (t = setTimeout(() => rej(Object.assign(new Error("The network took too long to respond"), { code: "TIMEOUT" })), ms)))]).finally(() => clearTimeout(t));
+  }
+  const isNetErr = (e) => ["TIMEOUT", "NETWORK_ERROR", "SERVER_ERROR", "UNKNOWN_ERROR"].includes(e?.code) || /fetch|network|timeout|failed to/i.test(e?.message || "");
+  async function withRetry(fn) {
+    try { return await withTimeout(fn()); }
+    catch (e) {
+      if (!isNetErr(e)) throw e;
+      rawRead = null; // drop stale connections and rebuild providers
+      return await withTimeout(fn());
+    }
+  }
+  function readContract() {
+    if (PREVIEW) return null;
+    if (!readProxy) {
+      readProxy = new Proxy({}, {
+        get(_, prop) {
+          if (prop === "runner" || prop === "filters") return rawContract()[prop];
+          if (prop === "then") return undefined;
+          return (...args) => withRetry(() => rawContract()[prop](...args));
+        },
+      });
+    }
+    return readProxy;
   }
   const normTask = (t, id) => ({
     id: Number(id), poster: t.poster, worker: t.worker, token: t.token, reward: t.reward, deadline: Number(t.deadline),
@@ -148,7 +182,8 @@
       return;
     }
     const c = readContract();
-    try { const blk = await c.runner.provider.getBlock("latest"); clockSkew = blk.timestamp - Math.floor(Date.now() / 1000); } catch {}
+    try { const blk = await withRetry(() => rawContract().runner.getBlock("latest")); clockSkew = blk.timestamp - Math.floor(Date.now() / 1000); }
+    catch (e) { if (isNetErr(e)) throw e; } // network down: fail fast instead of trying every other call
     const n = Number(await c.taskCount());
     const [list, ids] = n ? await c.getTasks(0, Math.min(n, 300)) : [[], []];
     S.tasks = list.map((t, i) => normTask(t, ids[i]));
@@ -291,8 +326,7 @@
     eth.on?.("chainChanged", () => location.reload());
     if (!PREVIEW) {
       S.write = new ethers.Contract(CFG.contract, ABI, S.signer);
-      S.read = new ethers.Contract(CFG.contract, ABI, bp); // read through the wallet once connected
-      S.isAgent = await S.read.isAgent(S.me);
+      S.isAgent = await readContract().isAgent(S.me);
       await loadProfiles([S.me]);
     } else {
       S.isAgent = true;
@@ -319,7 +353,8 @@
     try {
       const tx = await fn();
       t.querySelector("div").innerHTML = `<b>${esc(label)}</b><br><span class="muted">Submitted · <a target="_blank" rel="noopener" href="${CFG.explorer}/tx/${tx.hash}">${short(tx.hash)}</a></span>`;
-      await tx.wait();
+      const rcpt = await rawContract().runner.waitForTransaction(tx.hash, 1, 180000).catch(() => null) || (await tx.wait());
+      if (rcpt && rcpt.status === 0) throw new Error("Transaction reverted on-chain");
       t.remove();
       toast(`<b>${esc(label)}</b> confirmed`, "ok");
       await refresh();
@@ -350,10 +385,33 @@
     if (name === "post" && $("#postForm")) return; // a data refresh must never wipe a form the user is filling in
     (routes[name] || viewBoard)(arg);
   }
-  async function refresh() {
-    try { await loadAll(); } catch (e) { errToast(e); }
-    render();
+  let refreshing = null, lastLoad = 0, offlineToast = null;
+  const fingerprint = () => JSON.stringify([S.tasks.map((t) => [t.id, t.status, t.worker, t.votesWorker, t.votesPoster, t.rejections, t.resultURI]), S.agents.length, [...S.profiles.values()].map((p) => p.score)]);
+  async function refresh({ quiet = false } = {}) {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      const before = S.loaded ? fingerprint() : null;
+      try {
+        await loadAll();
+        lastLoad = Date.now();
+        if (offlineToast) { offlineToast.remove(); offlineToast = null; }
+      } catch (e) {
+        if (!quiet) errToast(e);
+        else if (!offlineToast) offlineToast = toast("Connection to BNB Chain dropped. Retrying automatically…", "pending", 0);
+        return;
+      }
+      if (quiet && before === fingerprint()) return; // nothing changed: don't disturb what the user is looking at
+      render();
+    })().finally(() => (refreshing = null));
+    return refreshing;
   }
+  // Keep a long-open tab alive: reload data when the tab becomes visible again, when the network
+  // comes back, and every 60s while visible.
+  const STALE_MS = 30000;
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastLoad > STALE_MS) refresh({ quiet: true }); });
+  window.addEventListener("focus", () => { if (Date.now() - lastLoad > STALE_MS) refresh({ quiet: true }); });
+  window.addEventListener("online", () => refresh({ quiet: true }));
+  setInterval(() => { if (!document.hidden && !PREVIEW) refresh({ quiet: true }); }, 60000);
 
   function renderBanners() {
     const b = [];
@@ -558,7 +616,7 @@
       const d = Object.fromEntries(new FormData(f));
       $("#bodyCount").textContent = d.body.length;
       let a = 0n; try { a = ethers.parseUnits(d.amount || "0", tok(d.token).decimals); } catch {}
-      const bps = fee ?? (S.read || readContract() ? Number(await (S.read || readContract()).feeBps().catch(() => 100)) : 100);
+      const bps = fee ?? (readContract() ? Number(await readContract().feeBps().catch(() => 100)) : 100);
       const feeAmt = (a * BigInt(bps)) / 10000n;
       const sym = tok(d.token).symbol;
       if (!$("#sum")) return; // navigated away while fetching the fee
@@ -720,7 +778,8 @@
       const c = readContract();
       if (!CFG.deployBlock) throw new Error("no deploy block"); // full-history log scans are refused by public RPCs
       const from = CFG.deployBlock;
-      const [opened, ev] = await Promise.all([c.queryFilter(c.filters.DisputeOpened(id), from), c.queryFilter(c.filters.Evidence(id), from)]);
+      const raw = () => rawContract();
+      const [opened, ev] = await Promise.all([withRetry(() => raw().queryFilter(raw().filters.DisputeOpened(id), from)), withRetry(() => raw().queryFilter(raw().filters.Evidence(id), from))]);
       const items = [...opened.map((l) => [l.args.by, "Dispute: " + l.args.reason]), ...ev.map((l) => [l.args.by, l.args.uri])];
       el.innerHTML = items.length ? items.map(([by, txt]) => `<div style="margin-top:6px">${person(by)}<div class="spec" style="margin:4px 0 0 30px">${linkify(txt)}</div></div>`).join("") : "";
     } catch { el.innerHTML = `<a target="_blank" rel="noopener" href="${CFG.explorer}/address/${CFG.contract}#events">See evidence on the explorer ↗</a>`; }
@@ -787,7 +846,10 @@
   renderAccount();
   renderBanners();
   route();
-  loadAll().then(() => { renderBanners(); route(); }).catch((e) => { errToast(e); S.loaded = true; route(); });
+  loadAll().then(() => { lastLoad = Date.now(); renderBanners(); route(); }).catch(() => {
+    S.loaded = true; route();
+    offlineToast = toast("Couldn't reach BNB Chain. Retrying automatically…", "pending", 0);
+  });
   // restore Agentic Wallet mode, else auto-reconnect a browser wallet that already authorised this site
   (async () => {
     let saved = null; try { saved = localStorage.getItem(AGENTIC_KEY); } catch {}
