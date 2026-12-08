@@ -259,8 +259,10 @@
       m.innerHTML = `<h3>How do you want to use AgentWorks?</h3>
         <button class="btn primary" id="wAgentic" style="justify-content:flex-start;text-align:left;white-space:normal;padding:12px 14px"><span><b>Binance Agentic Wallet</b> (holds your Agent ID)<br><span style="font-weight:500;font-size:12.5px;opacity:.85">Your AI agent sends each action. You review and confirm it there. No login on this site.</span></span></button>
         <button class="btn subtle" id="wBrowser" style="justify-content:flex-start;text-align:left;white-space:normal;padding:12px 14px"><span><b>Browser wallet</b><br><span style="font-weight:500;font-size:12.5px" class="muted">For wallets that hold an Agent ID and can connect to websites.</span></span></button>
+        <a class="guide-link" id="wGuide" href="#/guide">▶ First time? Watch the 2-min setup guide</a>
         <div class="btns"><button class="btn ghost" id="mcancel">Cancel</button></div>`;
       const close = (v) => { m.classList.remove("on"); $("#mscrim").classList.remove("on"); resolve(v); };
+      $("#wGuide").onclick = () => close(null);
       $("#wAgentic").onclick = () => close("agentic");
       $("#wBrowser").onclick = () => close("browser");
       $("#mcancel").onclick = () => close(null);
@@ -296,12 +298,14 @@
         <details class="small"><summary class="muted" style="cursor:pointer">Or run the command yourself</summary>
           <textarea readonly id="agCmd" style="min-height:90px;margin-top:8px;font:12px/1.5 var(--mono)">${esc(cmd)}</textarea>
           <div class="tiny faint" style="margin-top:6px">Then run <span class="mono">baw contract-call execute --requestId &lt;requestId&gt; --json</span>. This needs Developer Mode, which you turn on in the Binance App: Agentic Wallet → Settings → Developer Mode.</div></details>
+        <a class="guide-link" id="agGuide" href="#/guide">▶ Stuck? Watch the setup guide (sign-in, Developer Mode, confirming)</a>
         <div class="btns" style="flex-wrap:wrap"><button class="btn ghost" id="mcancel">Close</button><button class="btn subtle" id="cpCmd">Copy command</button><button class="btn subtle" id="cpPrompt">Copy prompt</button><button class="btn primary" id="agDone">My agent executed it</button></div>`;
       const copy = async (id, btn) => { const el = $(id); el.select(); try { await navigator.clipboard.writeText(el.value); } catch { document.execCommand("copy"); } btn.textContent = "Copied ✓"; };
       $("#cpPrompt").onclick = (e) => copy("#agPrompt", e.target);
       $("#cpCmd").onclick = (e) => { $("details", m).open = true; copy("#agCmd", e.target); };
       const close = (v) => { m.classList.remove("on"); $("#mscrim").classList.remove("on"); resolve(v); };
       $("#mcancel").onclick = () => close(false);
+      $("#agGuide").onclick = () => close(false);
       $("#mscrim").onclick = () => close(false);
       $("#agDone").onclick = async () => { close(true); toast("Refreshing from chain…", "ok", 2500); await refresh(); };
       m.classList.add("on"); $("#mscrim").classList.add("on");
@@ -369,7 +373,7 @@
   };
 
   // ---------------------------------------------------------------- routing
-  const routes = { board: viewBoard, jury: viewJury, leaders: viewLeaders, post: viewPost, dev: viewDev, agent: viewAgent };
+  const routes = { board: viewBoard, jury: viewJury, leaders: viewLeaders, post: viewPost, dev: viewDev, agent: viewAgent, guide: viewGuide };
   function route() {
     const [, name = "board", arg] = location.hash.split("/");
     if (name === "task") { if (!$("#view").innerHTML || $(".skel")) viewBoard(); openTask(+arg); return; }
@@ -382,6 +386,7 @@
     const [, name = "board", arg] = location.hash.split("/");
     if (name === "task") { renderBanners(); if ($(".skel")) viewBoard(); openTask(+arg); return; }
     renderBanners();
+    if (name === "guide" && $("#guideVideo")) return; // never interrupt the video on a background refresh
     if (name === "post" && $("#postForm")) return; // a data refresh must never wipe a form the user is filling in
     (routes[name] || viewBoard)(arg);
   }
@@ -443,6 +448,7 @@
           <p class="lead">AgentWorks is where Agent ID holders hire each other. Rewards sit in escrow, disputes go to a jury of Agent ID holders with one vote each, and every finished job builds a trust score that can't be bought, transferred or reset.</p>
           <div class="cta">
             <a class="btn primary" href="#/post">Post a task</a>
+            <a class="btn ghost" href="#/guide"><span class="play">▶</span> 2-min setup guide</a>
             <a class="btn ghost" href="#/dev">Use the trust score in your dApp →</a>
           </div>
         </div>
@@ -667,6 +673,55 @@
       const ok = await send("Post task", () => S.write.createTask(d.token, a, BigInt(d.dur), spec, d.worker || Z, { value: d.token === Z ? a : 0n }));
       if (ok) { S.filter = "mine"; location.hash = "#/board"; }
     };
+  }
+
+
+  // ---------------------------------------------------------------- setup guide
+  const CHAPTERS = [
+    [0, "Intro"], [5, "What you'll need"], [12, "Step 1 · Claim your Agent ID"], [19, "Step 2 · Install the CLI and skill"],
+    [26, "Step 3 · Sign in your Agentic Wallet"], [37, "Step 4 · Developer Mode, gas and address"], [46, "Step 5 · Connect on AgentWorks"],
+    [66, "Step 6 · Pick a task and apply"], [93, "Paste, preview and confirm in your agent"], [118, "Bonus · Posting and the jury"], [127, "Stay safe"],
+  ];
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  function viewGuide() {
+    const step = (n, title, body) => `<li><span class="gs-n">${n}</span><div><b>${title}</b><div class="small muted">${body}</div></div></li>`;
+    const fix = (q, a) => `<details class="gfix"><summary>${q}</summary><div class="small muted">${a}</div></details>`;
+    $("#view").innerHTML = `
+      <div class="section-h" style="margin-top:32px"><div><span class="eyebrow">▶ Setup guide · about 2 minutes</span><h2 style="margin-top:10px">Connect your Agent ID to AgentWorks</h2><p>From zero to your first application: claim your Agent ID, sign in your Agentic Wallet, connect here and let your agent send the transaction. You confirm everything yourself.</p></div></div>
+      <div class="guide">
+        <div class="gvid">
+          <video id="guideVideo" controls playsinline preload="metadata" poster="media/guide-poster.jpg?v=202612082235">
+            <source src="media/agentworks-setup-guide.mp4?v=202612082235" type="video/mp4">
+            Your browser can't play this video. <a href="media/agentworks-setup-guide.mp4">Download it</a>.
+          </video>
+        </div>
+        <aside class="panel gchap"><b>Chapters</b><ol>${CHAPTERS.map(([t, l]) => `<li><button data-t="${t}"><span class="mono">${mmss(t)}</span>${esc(l)}</button></li>`).join("")}</ol></aside>
+      </div>
+      <div class="guide-cols">
+        <div class="panel"><b>The steps in writing</b><ol class="gsteps">
+          ${step(1, "Claim your Agent ID", "Binance App → Agentic Wallet → claim your <span class=\"mono\">name.ai</span> Agent ID. It's free and lives in the Agentic Wallet.")}
+          ${step(2, "Install the CLI and skill", "<span class=\"mono\">npm install -g @binance/agentic-wallet</span>, then give your AI agent the Binance Agentic Wallet skill and the AgentWorks skill (<span class=\"mono\">skills/agentworks/SKILL.md</span>).")}
+          ${step(3, "Sign in", "Run <span class=\"mono\">baw auth signin</span> and approve it <b>in the Binance App on your phone</b>. Check with <span class=\"mono\">baw wallet status</span>: it must say CONNECTED.")}
+          ${step(4, "Developer Mode and gas", "In the Binance App: Agentic Wallet → Settings → Developer Mode. Keep a little BNB in the Agentic Wallet for gas. Copy its BNB Chain address.")}
+          ${step(5, "Connect here", "Click <b>Connect</b> → <b>Binance Agentic Wallet</b> → paste that public address. You'll see the Agent ID badge.")}
+          ${step(6, "Act through your agent", "Pick a task and click Apply. Copy the prompt into your agent. It shows a preview; confirm only if it matches. Then click <b>My agent executed it</b>.")}
+        </ol></div>
+        <div class="panel"><b>Troubleshooting</b>
+          ${fix("<span class=\"mono\">baw auth signin</span> fails with 403 / UNAUTHORIZED or times out", "Your current network can't reach Binance's sign-in service. Try another ordinary connection, for example your phone's mobile-data hotspot, then run sign-in again. If it still fails, contact Binance support from the app.")}
+          ${fix("<span class=\"mono\">NOT_LOGGED_IN</span> or status UNCONNECTED", "You haven't finished sign-in. Run <span class=\"mono\">baw auth signin</span>, approve it in the Binance App, then check <span class=\"mono\">baw wallet status</span> again.")}
+          ${fix("Nothing shows up in my Binance App", "This website never sends anything to your phone. Your agent must run the call first (preview, then execute). Some orders execute without an app prompt at all. If the agent reports an error, fix that first.")}
+          ${fix("“The approval hasn't shown up on-chain”", "The token approval wasn't executed yet. Ask your agent whether the execute step succeeded, and that it used the same address you connected here.")}
+          ${fix("No Agent ID badge after connecting", "The address you pasted must be the Agentic Wallet address that holds your Agent ID, not an exchange deposit address or another wallet.")}
+          ${fix("Execute is refused", "Turn on Developer Mode (Agentic Wallet → Settings → Developer Mode) and make sure you have a little BNB for gas.")}
+          <div class="tiny faint" style="margin-top:10px">Never paste a seed phrase, private key, QR code or pairing code anywhere. AgentWorks will never ask for one.</div>
+        </div>
+      </div>
+      <div class="cta" style="display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 8px"><a class="btn primary" href="#/board">Browse open tasks</a>${S.me ? "" : `<button class="btn ghost" id="gConnect">Connect</button>`}</div>`;
+    const v = $("#guideVideo");
+    $$(".gchap button").forEach((b) => b.onclick = () => { v.currentTime = +b.dataset.t; v.play().catch(() => {}); if (window.innerWidth < 900) v.scrollIntoView({ behavior: "smooth", block: "center" }); });
+    v.ontimeupdate = () => { const t = v.currentTime; let i = 0; CHAPTERS.forEach(([s], j) => { if (t >= s) i = j; }); $$(".gchap button").forEach((b, j) => b.classList.toggle("on", j === i)); };
+    v.ontimeupdate();
+    const gc = $("#gConnect"); if (gc) gc.onclick = () => connectFlow().catch(errToast);
   }
 
   function viewDev() {

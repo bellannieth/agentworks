@@ -260,3 +260,27 @@ footer .wrap { display: grid; gap: 8px; }
   .hide-sm { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* setup guide */
+.btn .play { font-size: 11px; color: var(--gold); }
+.guide-link { display: block; margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--gold-2); text-decoration: none; }
+.guide-link:hover { text-decoration: underline; }
+.guide { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.gvid { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: #000; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+.gvid video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.gchap { display: grid; gap: 8px; }
+.gchap ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.gchap button { width: 100%; display: flex; gap: 10px; align-items: baseline; text-align: left; background: none; border: 0; border-radius: 8px; padding: 7px 8px; color: var(--text); font: 500 13px var(--sans); cursor: pointer; }
+.gchap button .mono { color: var(--faint); font-size: 12px; min-width: 32px; }
+.gchap button:hover { background: var(--panel-2); }
+.gchap button.on { background: var(--gold-soft); color: var(--gold-2); }
+.gchap button.on .mono { color: var(--gold-2); }
+.guide-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.guide-cols .panel { display: grid; gap: 8px; align-content: start; }
+.gsteps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 12px; }
+.gsteps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; }
+.gs-n { width: 24px; height: 24px; border-radius: 99px; display: grid; place-items: center; background: var(--gold); color: var(--gold-ink); font: 700 12px var(--sans); }
+.gfix { border-top: 1px solid var(--line); padding: 10px 0; }
+.gfix summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.gfix > div { margin-top: 6px; }
+@media (max-width: 900px) { .guide, .guide-cols { grid-template-columns: 1fr; } }
