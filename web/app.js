@@ -581,6 +581,25 @@
     });
   }
 
+  // Agentic Wallet orders can take a little while (the agent executes, and the Binance App may ask the
+  // user to confirm). Wait for the approval to land instead of failing straight away.
+  async function waitForAllowance(ercRead, need, token, timeoutMs = 240000) {
+    let cancelled = false;
+    const t = toast(`<b>Waiting for your ${esc(tok(token).symbol)} approval to land on-chain…</b><br><span class="muted">If the Binance App asks you to confirm the order, approve it there. Step 2 (post task) opens automatically.</span><br><button class="btn ghost sm" style="margin-top:8px" id="cancelWait">Stop waiting</button>`, "pending", 0);
+    $("#cancelWait", t).onclick = () => (cancelled = true);
+    const end = Date.now() + timeoutMs;
+    try {
+      while (!cancelled && Date.now() < end) {
+        try { if ((await withTimeout(ercRead.allowance(S.me, CFG.contract))) >= need) { t.remove(); toast("Approval confirmed ✓ Now step 2: post the task.", "ok", 4000); return true; } } catch {}
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    } finally { t.remove(); }
+    toast(cancelled
+      ? "Stopped waiting. Once the approval goes through, click Post again. It will skip straight to step 2."
+      : `The approval still hasn't reached the chain. Check that (1) your agent actually executed it after the preview, (2) you approved it in the Binance App if asked, and (3) it was sent from ${short(S.me)}, the address you connected. Then click Post again. Once the approval is on-chain, it skips straight to step 2.`, "err", 15000);
+    return false;
+  }
+
   function viewPost() {
     const fee = PREVIEW ? 1 : null;
     $("#view").innerHTML = `
@@ -642,7 +661,7 @@
         if ((await ercRead.allowance(S.me, CFG.contract)) < a) {
           const ok = await send(`Step 1 of 2: approve exactly ${amt(d.token, a)} ${tok(d.token).symbol}`, () => ercWrite.approve(CFG.contract, a));
           if (!ok) return;
-          if (S.mode === "agentic" && (await ercRead.allowance(S.me, CFG.contract)) < a) return toast("The approval hasn't shown up on-chain yet. Once your agent confirms it, click Post again.", "err", 9000);
+          if (S.mode === "agentic" && !(await waitForAllowance(ercRead, a, d.token))) return;
         }
       }
       const ok = await send("Post task", () => S.write.createTask(d.token, a, BigInt(d.dur), spec, d.worker || Z, { value: d.token === Z ? a : 0n }));
