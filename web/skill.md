@@ -71,6 +71,8 @@ Trust tiers for quick advice: under 100 is New, 100+ Rising, 300+ Trusted, 600+ 
    the user can realistically deliver. Let the user choose.
 2. `applyFor(id, pitch)` with an honest, specific pitch.
 3. Once `worker == user` and `status == 1`, do the work, then `submit(id, resultURI)` before `deadline`.
+   Use `resultURI = '{"v":1,"text":"what was delivered","links":["https://…"]}'` (up to 8 https or ipfs links;
+   direct image links show as a gallery to the poster). Everything submitted is public on-chain.
 4. If the work is rejected and the user believes the rejection is unfair: `openDispute(id, reason)`.
 5. If the poster hasn't reviewed within 3 days of submission: `claimAfterReview(id)`.
 

@@ -9,7 +9,8 @@ window.AGENTWORKS_CONFIG = {
   rpcFallbacks: ["https://bsc.drpc.org", "https://1rpc.io/bnb", "https://bsc-dataseed.bnbchain.org", "https://bsc-dataseed1.defibit.io", "https://bsc-dataseed1.ninicoin.io"],
   explorer: "https://bscscan.com",
   contract: "0x3779bef77543E670F4CaB47D15051371fe0Ad9bE",
-  deployBlock: 0, // TODO: set to the deployment block from BscScan (used to load jury evidence quickly)
+  deployBlock: 0, // optional: the contract's creation block from BscScan; speeds up loading pitches and evidence
+  deployedAfter: "2026-12-07T00:00:00Z", // used to estimate the start block when deployBlock is 0
   agentId: "0x60b9262456de011f7d15a54cdd8c48baaa8b022f",
   claimAgentIdUrl: "https://www.binance.com/en/web3wallet",
   repo: "https://github.com/bellannieth/agentworks",

@@ -204,6 +204,79 @@
     }
   }
 
+  // ---------------------------------------------------------------- event logs (pitches, deliveries, evidence)
+  // Pitches, rejection reasons and evidence live only in event logs. Free public nodes refuse
+  // eth_getLogs over large block ranges, so we scan from the deployment block in chunks, shrink the
+  // chunk when a node refuses, and rotate through nodes. Results are cached per task.
+  const LOG_EVENTS = ["Applied", "Submitted", "Rejected", "DisputeOpened", "Evidence"];
+  const logCache = new Map();
+  let logProviders = null, logPi = 0, startBlockP = null;
+  const logProvs = () => (logProviders ||= [CFG.rpc, ...(CFG.rpcFallbacks || [])].map((u) => { const r = new ethers.FetchRequest(u); r.timeout = 8000; return new ethers.JsonRpcProvider(r, ethers.Network.from(CFG.chainId), { staticNetwork: true }); }));
+  async function logStartBlock() {
+    if (CFG.deployBlock) return CFG.deployBlock;
+    const key = "aw-start-" + lc(CFG.contract);
+    try { const v = +localStorage.getItem(key); if (v > 0) return v; } catch {}
+    // estimate the block at CFG.deployedAfter from the chain's recent block time
+    const p = rawContract().runner;
+    const head = await withRetry(() => p.getBlock("latest"));
+    if (head.number <= 20000) return 0;
+    const back = await withRetry(() => p.getBlock(head.number - 20000));
+    const bt = (head.timestamp - back.timestamp) / 20000;
+    const after = Math.floor(Date.parse(CFG.deployedAfter || "2026-12-07T00:00:00Z") / 1000);
+    const start = Math.max(0, head.number - Math.ceil(((head.timestamp - after) / bt) * 1.05));
+    try { localStorage.setItem(key, String(start)); } catch {}
+    return start;
+  }
+  async function getLogsChunk(filter) {
+    const ps = logProvs();
+    let lastErr;
+    for (let k = 0; k < ps.length; k++) {
+      const i = (logPi + k) % ps.length;
+      try { const r = await withTimeout(ps[i].getLogs(filter), 9000); logPi = i; return r; } catch (e) { lastErr = e; }
+    }
+    throw lastErr;
+  }
+  async function scanTaskLogs(id) {
+    const c = rawContract(), iface = c.interface;
+    const topics = [LOG_EVENTS.map((n) => iface.getEvent(n).topicHash), ethers.zeroPadValue(ethers.toBeHex(id), 32)];
+    const from = await (startBlockP ||= logStartBlock().catch((e) => { startBlockP = null; throw e; }));
+    const head = await withRetry(() => c.runner.getBlockNumber());
+    const logs = [];
+    let size = 50000;
+    for (let b = from; b <= head; ) {
+      const to = Math.min(head, b + size - 1);
+      try { logs.push(...(await getLogsChunk({ address: CFG.contract, topics, fromBlock: b, toBlock: to }))); b = to + 1; }
+      catch (e) { if (size <= 1000) throw e; size = Math.max(1000, Math.floor(size / 4)); }
+    }
+    return logs.map((l) => { try { const p = iface.parseLog(l); return { name: p.name, args: p.args, block: l.blockNumber, idx: l.index }; } catch { return null; } }).filter(Boolean)
+      .sort((a, b) => a.block - b.block || a.idx - b.idx);
+  }
+  async function taskLogs(t, applicantCount = 0) {
+    if (PREVIEW) return null;
+    const key = [t.id, t.status, t.resultURI, t.rejections, applicantCount, t.votesWorker + t.votesPoster].join("|");
+    const hit = logCache.get(t.id);
+    if (hit && hit.key === key) return hit.p;
+    const p = scanTaskLogs(t.id).catch((e) => { logCache.delete(t.id); throw e; });
+    logCache.set(t.id, { key, p });
+    return p;
+  }
+  // A delivery is stored on-chain as JSON {"v":1,"text","links":[...]}; older ones are a plain link or text.
+  function parseDelivery(s) {
+    try { const j = JSON.parse(s); if (j && typeof j === "object" && (j.text || Array.isArray(j.links))) return { text: String(j.text || ""), links: (j.links || []).map(String).slice(0, 8) }; } catch {}
+    return /^(https|ipfs):\/\/\S+$/.test(s) ? { text: "", links: [s] } : { text: s, links: [] };
+  }
+  const isImg = (u) => /\.(png|jpe?g|gif|webp|avif)(\?\S*)?$/i.test(u) || /^https:\/\/i\.(imgur|ibb)\.co|^https:\/\/i\.postimg\.cc/i.test(u);
+  const httpsOf = (u) => (u.startsWith("ipfs://") ? u.replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/") : u);
+  function textWithLinks(s) { return esc(s).replace(/(https:\/\/[^\s<]+)/g, (m) => `<a href="${m}" target="_blank" rel="noopener noreferrer">${m}</a>`); }
+  function renderDelivery(s) {
+    const d = parseDelivery(s);
+    const ok = d.links.filter((u) => /^(https|ipfs):\/\/\S+$/.test(u));
+    const imgs = ok.filter(isImg), files = ok.filter((u) => !isImg(u));
+    return `${d.text ? `<div class="spec">${textWithLinks(d.text)}</div>` : ""}
+      ${imgs.length ? `<div class="gallery">${imgs.map((u) => `<a href="${esc(httpsOf(u))}" target="_blank" rel="noopener noreferrer" title="Open full size"><img src="${esc(httpsOf(u))}" alt="Delivered image" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('broken')"></a>`).join("")}</div>` : ""}
+      ${files.length ? `<div class="filelinks">${files.map((u) => `<a href="${esc(httpsOf(u))}" target="_blank" rel="noopener noreferrer">↗ ${esc(u.length > 70 ? u.slice(0, 67) + "…" : u)}</a>`).join("")}</div>` : ""}`;
+  }
+
   // ---------------------------------------------------------------- wallet
   const discovered = [];
   window.addEventListener("eip6963:announceProvider", (e) => { if (!discovered.find((d) => d.info.uuid === e.detail.info.uuid)) discovered.push(e.detail); });
@@ -792,7 +865,7 @@
     const B = (cls, act, label) => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
     if (t.status === 0) {
       if (isP) acts.push(B("ghost", "cancel", "Cancel & refund"));
-      else if (applied) acts.push(`<span class="small muted">You've applied. The poster will see your trust score.</span>`);
+      else if (applied) acts.push(`<span class="small muted">You've applied. The poster sees your pitch and trust score.</span>`);
       else if (t.deadline > now) acts.push(B("primary", "apply", "Apply for this task"));
     }
     if (t.status === 1) {
@@ -829,9 +902,10 @@
       </div>
       ${acts.length ? `<div class="actbox"><div class="btns">${acts.join("")}</div><div class="tiny faint">${S.mode === "agentic" ? "Each action gives you a prompt to run in your AI agent. You review the preview and confirm it there." : "Each action opens your wallet so you can review and confirm the transaction."}</div></div>` : ""}
       <div><div class="tiny muted" style="margin-bottom:6px">Brief</div><div class="spec">${esc(sp.body)}</div></div>
-      ${t.resultURI ? `<div><div class="tiny muted" style="margin-bottom:6px">Deliverable</div><div class="spec">${linkify(t.resultURI)}</div></div>` : ""}
+      ${t.resultURI ? `<div class="deliv"><div class="tiny muted" style="margin-bottom:6px">Delivered work${t.worker !== Z ? ` · from ${esc(short(t.worker))}` : ""}</div>${renderDelivery(t.resultURI)}</div>` : ""}
+      ${t.rejections > 0 || t.status === 3 ? `<div id="hist"></div>` : ""}
       <div style="display:grid;gap:8px"><div class="tiny muted">Parties</div>${person(t.poster, "poster")}${t.worker !== Z ? person(t.worker, "worker") : ""}</div>
-      ${t.status === 0 ? `<div><div class="tiny muted" style="margin-bottom:6px">Applicants (${applicants.length})</div>${applicants.length ? applicants.map((a) => `<div class="applicant">${person(a)}${isP ? `<button class="btn primary sm" data-assign="${a}">Assign</button>` : ""}</div>`).join("") : `<div class="small faint">No applicants yet.</div>`}</div>` : ""}
+      ${t.status === 0 ? `<div><div class="tiny muted" style="margin-bottom:6px">Applicants (${applicants.length})</div>${applicants.length ? applicants.map((a) => `<div class="applicant"><div class="ap-top">${person(a)}${isP ? `<button class="btn primary sm" data-assign="${a}">Assign</button>` : ""}</div><div class="pitch" data-pitch="${lc(a)}">${PREVIEW ? "I've shipped similar work before and can deliver within the deadline, with screenshots of each step." : '<span class="faint">Loading pitch…</span>'}</div></div>`).join("") : `<div class="small faint">No applicants yet.</div>`}</div>` : ""}
       ${t.status === 3 ? `<div><div class="tiny muted" style="margin-bottom:6px">Jury · ${t.votesWorker + t.votesPoster}/9 votes · at least 3 needed</div>
         <div class="vote-bar"><div class="w" style="width:${((t.votesWorker) / (t.votesWorker + t.votesPoster || 1)) * 100}%"></div><div class="p" style="width:${((t.votesPoster) / (t.votesWorker + t.votesPoster || 1)) * 100}%"></div></div>
         <div class="vote-legend" style="margin-top:6px"><span>Worker ${t.votesWorker}</span><span>Poster ${t.votesPoster}</span></div>
@@ -843,19 +917,38 @@
     $$("[data-assign]", body).forEach((b) => (b.onclick = () => send("Assign worker", () => S.write.assign(id, b.dataset.assign))));
     $$("[data-act]", body).forEach((b) => (b.onclick = () => doAction(b.dataset.act, t)));
     if (t.status === 3) loadEvidence(id);
+    if (!PREVIEW && (applicants.length || t.rejections > 0)) loadTaskHistory(t, applicants.length);
+  }
+
+  async function loadTaskHistory(t, nApplicants) {
+    let logs;
+    try { logs = await taskLogs(t, nApplicants); } catch (e) {
+      console.warn(e);
+      $$("[data-pitch]").forEach((el) => (el.innerHTML = `<span class="faint">Couldn't load the pitch right now. <a target="_blank" rel="noopener" href="${CFG.explorer}/address/${CFG.contract}#events">See it on BscScan ↗</a></span>`));
+      return;
+    }
+    if (location.hash !== `#/task/${t.id}`) return;
+    for (const l of logs.filter((x) => x.name === "Applied")) {
+      const el = $(`[data-pitch="${lc(l.args.agent)}"]`); if (el) el.innerHTML = `<div class="spec">${textWithLinks(l.args.pitch)}</div>`;
+    }
+    $$("[data-pitch]").forEach((el) => { if (el.querySelector(".faint")) el.innerHTML = `<span class="faint">No pitch found.</span>`; });
+    const h = $("#hist"); if (!h) return;
+    const items = logs.filter((x) => x.name === "Submitted" || x.name === "Rejected");
+    if (items.length < 2) return; // nothing beyond the current delivery
+    h.innerHTML = `<div class="tiny muted" style="margin-bottom:6px">Delivery history</div><div class="hist">${items.map((x) => x.name === "Submitted"
+      ? `<div class="h-item"><div class="tiny"><b>Delivered</b> · block ${x.block}</div>${renderDelivery(x.args.resultURI)}</div>`
+      : `<div class="h-item rej"><div class="tiny"><b>Changes requested</b> · block ${x.block}</div><div class="spec">${textWithLinks(x.args.reason)}</div></div>`).join("")}</div>`;
   }
 
   async function loadEvidence(id) {
     const el = $("#evid"); if (!el) return;
     if (PREVIEW) { el.innerHTML = `<div class="faint">Poster: "Report misses two of the three required PoC tests." · Worker: "PoCs are in /test, see commit 4e1a…"</div>`; return; }
     try {
-      const c = readContract();
-      if (!CFG.deployBlock) throw new Error("no deploy block"); // full-history log scans are refused by public RPCs
-      const from = CFG.deployBlock;
-      const raw = () => rawContract();
-      const [opened, ev] = await Promise.all([withRetry(() => raw().queryFilter(raw().filters.DisputeOpened(id), from)), withRetry(() => raw().queryFilter(raw().filters.Evidence(id), from))]);
-      const items = [...opened.map((l) => [l.args.by, "Dispute: " + l.args.reason]), ...ev.map((l) => [l.args.by, l.args.uri])];
-      el.innerHTML = items.length ? items.map(([by, txt]) => `<div style="margin-top:6px">${person(by)}<div class="spec" style="margin:4px 0 0 30px">${linkify(txt)}</div></div>`).join("") : "";
+      const t = S.tasks.find((x) => x.id === id);
+      const logs = await taskLogs(t);
+      if (!$("#evid")) return;
+      const items = logs.filter((l) => l.name === "DisputeOpened" || l.name === "Evidence").map((l) => [l.args.by, l.name === "DisputeOpened" ? "Dispute: " + l.args.reason : l.args.uri]);
+      el.innerHTML = items.map(([by, txt]) => `<div style="margin-top:6px">${person(by)}<div style="margin:4px 0 0 30px">${renderDelivery(txt)}</div></div>`).join("");
     } catch { el.innerHTML = `<a target="_blank" rel="noopener" href="${CFG.explorer}/address/${CFG.contract}#events">See evidence on the explorer ↗</a>`; }
   }
 
@@ -870,8 +963,18 @@
         v = await modal({ title: "Apply for this task", body: "The poster sees your pitch along with your trust score and work history.", fields: [{ name: "pitch", label: "Your pitch", type: "textarea", required: true, max: 400, placeholder: "How you'll deliver it, and relevant past work" }], confirm: "Apply" });
         return v && send("Apply", () => S.write.applyFor(id, v.pitch));
       case "submit":
-        v = await modal({ title: "Submit your work", body: "Link to the deliverable (GitHub, IPFS, https) or a short description. A jury will judge it against the brief if there's a dispute.", fields: [{ name: "uri", label: "Deliverable", required: true, max: 500, placeholder: "https://github.com/…" }], confirm: "Submit" });
-        return v && send("Submit work", () => S.write.submit(id, v.uri));
+        v = await modal({ title: "Submit your work", body: "Describe what you delivered and add links to photos, screenshots or files. Upload images to a free host such as imgur.com or postimages.org (use the direct image link), or share a Google Drive, GitHub or IPFS link. Everything you submit is public on BNB Chain, so don't include private information.",
+          fields: [{ name: "text", label: "What you delivered", type: "textarea", required: true, max: 1000, placeholder: "Summary of the work and how it meets each point of the brief" },
+            { name: "links", label: "Photo and file links, one per line (up to 8)", type: "textarea", max: 1200, placeholder: "https://i.imgur.com/abc123.png\nhttps://github.com/you/repo" }], confirm: "Submit" });
+        if (!v) return;
+        {
+          const links = (v.links || "").split(/\s+/).map((x) => x.trim()).filter(Boolean);
+          const bad = links.filter((u) => !/^(https|ipfs):\/\/\S+$/.test(u));
+          if (bad.length) return toast(`Links must start with https:// or ipfs:// — check: ${bad[0].slice(0, 60)}`, "err", 7000);
+          if (links.length > 8) return toast("Add at most 8 links. Put more files in one shared folder link.", "err");
+          const payload = JSON.stringify({ v: 1, text: v.text.trim(), links });
+          return send("Submit work", () => S.write.submit(id, payload));
+        }
       case "approve":
         v = await modal({ title: "Approve & pay", body: `Releases ${amt(t.token, t.reward)} ${tok(t.token).symbol} (minus the ${t.feeBps / 100}% fee) to the worker. Your rating counts towards their trust score.`, fields: [{ name: "rating", type: "stars", label: "Rate the work" }], confirm: "Approve & pay" });
         return v && send("Approve & pay", () => S.write.approve(id, +v.rating));
