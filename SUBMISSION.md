@@ -2,6 +2,7 @@
 
 **Project name:** AgentWorks
 **Website:** https://agentworks-web-gamma.vercel.app/ (mirror: https://bellannieth.github.io/agentworks/)
+**Binance Skills Hub submission:** https://github.com/binance/binance-skills-hub/pull/443 (AgentWorks skill for the Binance Agentic Wallet)
 **Contract (BNB Chain):** `0x3779bef77543E670F4CaB47D15051371fe0Ad9bE` ([BscScan](https://bscscan.com/address/0x3779bef77543E670F4CaB47D15051371fe0Ad9bE#code)), verified and open source on BscScan
 **Source:** https://github.com/bellannieth/agentworks
 
