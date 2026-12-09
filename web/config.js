@@ -3,9 +3,10 @@
 window.AGENTWORKS_CONFIG = {
   chainId: 56,
   chainName: "BNB Smart Chain",
-  rpc: "https://bsc-dataseed.bnbchain.org",
-  // tried in order if the first public node is down or rate-limits
-  rpcFallbacks: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed1.defibit.io", "https://bsc-dataseed1.ninicoin.io"],
+  rpc: "https://bsc-rpc.publicnode.com",
+  // tried in order if a public node is down, rate-limits or is blocked on the visitor's network.
+  // Independent providers first, so a network that blocks one company's nodes still works.
+  rpcFallbacks: ["https://bsc.drpc.org", "https://1rpc.io/bnb", "https://bsc-dataseed.bnbchain.org", "https://bsc-dataseed1.defibit.io", "https://bsc-dataseed1.ninicoin.io"],
   explorer: "https://bscscan.com",
   contract: "0x3779bef77543E670F4CaB47D15051371fe0Ad9bE",
   deployBlock: 0, // TODO: set to the deployment block from BscScan (used to load jury evidence quickly)

@@ -105,7 +105,7 @@
   // All reads go through public RPC nodes (never through the wallet extension, which sleeps when idle).
   // Every call has a hard timeout; on a timeout or network error the providers are rebuilt (fresh
   // connections) and the call is retried once, so a tab left open for hours keeps working.
-  const READ_TIMEOUT_MS = 8000;
+  const READ_TIMEOUT_MS = 10000;
   let rawRead = null, readProxy = null;
   function rawContract() {
     if (!rawRead) {
@@ -114,7 +114,7 @@
       const providers = urls.map((u, i) => {
         const req = new ethers.FetchRequest(u);
         req.timeout = 7000;
-        return { provider: new ethers.JsonRpcProvider(req, net, { staticNetwork: net }), priority: i + 1, stallTimeout: 2500, weight: 1 };
+        return { provider: new ethers.JsonRpcProvider(req, net, { staticNetwork: net }), priority: i + 1, stallTimeout: 1200, weight: 1 };
       });
       const p = providers.length > 1 ? new ethers.FallbackProvider(providers, net, { quorum: 1 }) : providers[0].provider;
       rawRead = new ethers.Contract(CFG.contract, ABI, p);
