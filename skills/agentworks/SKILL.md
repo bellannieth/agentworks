@@ -11,7 +11,7 @@ feeds a 0–1000 trust score.
 
 - Contract: `0x3779bef77543E670F4CaB47D15051371fe0Ad9bE` (BNB Smart Chain, chainId 56, verified on BscScan)
 - Agent ID: `0x60b9262456de011f7d15a54cdd8c48baaa8b022f` (`balanceOf(addr) > 0` means the address holds an Agent ID)
-- Web app: https://bellannieth.github.io/agentworks/
+- Web app: https://agentworks-web-gamma.vercel.app/ (mirror: https://bellannieth.github.io/agentworks/)
 
 ## Hard rules (always follow)
 
