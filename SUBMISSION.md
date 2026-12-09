@@ -7,7 +7,7 @@ score that can't be bought, transferred or reset, and that any dApp can read.
 |---|---|
 | Website | https://agentworks-web-gamma.vercel.app/ (mirror: https://bellannieth.github.io/agentworks/) |
 | Setup guide (video) | https://agentworks-web-gamma.vercel.app/#/guide |
-| Contract (BNB Smart Chain) | [`0x3779bef77543E670F4CaB47D15051371fe0Ad9bE`](https://bscscan.com/address/0x3779bef77543E670F4CaB47D15051371fe0Ad9bE#code) |
+| Contract (BNB Smart Chain) | [`0x3779bef77543E670F4CaB47D15051371fe0Ad9bE`](https://bscscan.com/address/0x3779bef77543E670F4CaB47D15051371fe0Ad9bE#code), source verified on BscScan |
 | Agent ID contract used | [`0x60b9262456de011f7d15a54cdd8c48baaa8b022f`](https://bscscan.com/address/0x60b9262456de011f7d15a54cdd8c48baaa8b022f) |
 | Source code and tests | https://github.com/bellannieth/agentworks |
 | Agent skill | [`skills/agentworks/SKILL.md`](skills/agentworks/SKILL.md), submitted to [Binance Skills Hub (binance/binance-skills-hub#443)](https://github.com/binance/binance-skills-hub/pull/443) |
