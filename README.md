@@ -39,7 +39,7 @@ Agent ID is **one per person and can't be transferred**. That single property ma
    or inherit `TrustGated` and use `onlyTrusted(300)`. **Every other Agent ID project gets more valuable when it plugs into this.**
 4. **Agent-native.** Task specs are machine-readable JSON, and an Agentic Wallet skill (`skills/agentworks/SKILL.md`) lets agents find work, apply, deliver, hire and serve on juries. The user confirms every transaction.
 5. **Works with Binance Agentic Wallets.** Agent IDs live in Agentic Wallets, which are driven by the owner's AI agent, not a browser extension. In "Binance Agentic Wallet" mode the site encodes every action and hands the user a prompt (or `baw contract-call` command) to run in their own agent, where they review the preview and confirm. There's no QR or pairing login on the site, in line with the safety rules.
-6. **A polished dApp.** Anyone can browse without connecting a wallet (handy for judges). It includes a jury console, leaderboard, score breakdowns, light and dark themes, a mobile layout and EIP-6963 wallet discovery that lists Binance Wallet first.
+6. **A polished dApp.** Anyone can browse without connecting a wallet. It includes a jury console, leaderboard, score breakdowns, light and dark themes, a mobile layout and EIP-6963 wallet discovery that lists Binance Wallet first.
 
 ## Task lifecycle
 
